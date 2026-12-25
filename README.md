@@ -1,4 +1,4 @@
-# La Casita de Santa 🎄
+# Santa's Little House · La Casita de Santa 🎄
 
 Un juego navideño en el pueblo de Santa, en el Polo Norte. Juegas como Elfi, ayudas a los vecinos, recoges regalos, montas en el reno Trueno y en el trineo, y el 25 de diciembre por la mañana abres los regalos y lees una postal muy especial.
 
@@ -27,7 +27,7 @@ Instala Python 3.12 o más nuevo desde [python.org](https://www.python.org/downl
 
 ## Jugar en iPad (navegador)
 
-**▶ Jugar ahora: https://arpz-dev.github.io/la-casita-de-santa/**  (ábrelo en Safari; la primera carga tarda unos segundos)
+**▶ Jugar ahora: https://arpz-dev.github.io/santas-little-house/**  (ábrelo en Safari; la primera carga tarda unos segundos)
 
 La página se vuelve a construir sola cada vez que se sube un cambio a `main`. Para probar cambios antes de subirlos, servida desde tu ordenador en el Wi-Fi de casa:
 
