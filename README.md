@@ -29,7 +29,7 @@ Instala Python 3.12 o más nuevo desde [python.org](https://www.python.org/downl
 
 **▶ Jugar ahora: https://arpz-dev.github.io/la-casita-de-santa/**  (ábrelo en Safari; la primera carga tarda unos segundos)
 
-La página se vuelve a construir sola cada vez que se sube un cambio a `main`. Para probarla en casa sin internet público:
+La página se vuelve a construir sola cada vez que se sube un cambio a `main`. Para probar cambios antes de subirlos, servida desde tu ordenador en el Wi-Fi de casa:
 
 ```bash
 .venv/bin/python web/hacer_web.py                     # crea web/juego a partir de casita_navidena.py
