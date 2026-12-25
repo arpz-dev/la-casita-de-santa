@@ -27,6 +27,10 @@ Instala Python 3.12 o más nuevo desde [python.org](https://www.python.org/downl
 
 ## Jugar en iPad (navegador)
 
+**▶ Jugar ahora: https://arpz-dev.github.io/la-casita-de-santa/**  (ábrelo en Safari; la primera carga tarda unos segundos)
+
+La página se vuelve a construir sola cada vez que se sube un cambio a `main`. Para probarla en casa sin internet público:
+
 ```bash
 .venv/bin/python web/hacer_web.py                     # crea web/juego a partir de casita_navidena.py
 pip install pygbag && python -m pygbag --build web/juego
