@@ -1,7 +1,6 @@
 .venv/
-.venv-mac/
+.venv-juego/
 __pycache__/
 *.pyc
 .claude/
 web/juego/
-La-Casita-de-Santa-Mac.zip

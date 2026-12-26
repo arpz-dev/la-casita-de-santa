@@ -1,6 +1,6 @@
-"""Controles táctiles para jugar en iPad / móvil (versión web).
+"""Controles táctiles para jugar en el móvil o la tablet (versión web).
 
-Se activan solos al primer toque en la pantalla:
+Salen solos en pantallas táctiles (o al primer toque):
   · joystick (abajo a la izquierda) = caminar; empujar a tope = correr
   · arrastrar el dedo por el resto de la pantalla = mirar
   · tocar sin arrastrar = clic (lanzar bola, pasar diálogo, botones del menú)
@@ -19,9 +19,58 @@ _FONT = {}
 _TIME = [0]
 
 
+def _js_window():
+    """El objeto window del navegador (solo existe en la versión web)."""
+    try:
+        import platform as _pf
+        return _pf.window
+    except Exception:
+        return None
+
+
 def setup(w, h):
     global _W, _H
     _W, _H = w, h
+    win = _js_window()
+    try:                 # móvil o tablet: los controles salen desde el principio
+        if win is not None and int(win.navigator.maxTouchPoints) > 0:
+            _ON[0] = True
+    except Exception:
+        pass
+
+
+_PORTRAIT = {"t": -1.0, "on": False}
+
+
+def _portrait():
+    """¿Pantalla en vertical? (se mira dos veces por segundo, preguntar al navegador cuesta)."""
+    now = pygame.time.get_ticks() / 1000.0
+    if now - _PORTRAIT["t"] > 0.5:
+        _PORTRAIT["t"] = now
+        win = _js_window()
+        try:
+            _PORTRAIT["on"] = win is not None and int(win.innerHeight) > int(win.innerWidth) * 1.15
+        except Exception:
+            _PORTRAIT["on"] = False
+    return _PORTRAIT["on"]
+
+
+def _draw_rotate(surf):
+    def fn(sf):
+        sf.fill((14, 22, 52))
+        cx, cy = _W // 2, _H // 2 - 40
+        pygame.draw.rect(sf, (255, 225, 140), (cx - 46, cy - 80, 92, 160), 6, border_radius=16)
+        pygame.draw.circle(sf, (255, 225, 140), (cx, cy + 62), 7)
+        pygame.draw.arc(sf, (230, 60, 70), (cx - 120, cy - 120, 240, 240), 0.3, 1.3, 8)
+        pygame.draw.polygon(sf, (230, 60, 70), [(cx + 118, cy - 30), (cx + 98, cy - 2), (cx + 132, cy + 2)])
+        for txt, sz, y in (("Gira el dispositivo", 72, cy + 150), ("El pueblo se ve mejor en horizontal", 40, cy + 210)):
+            tx = _font(sz).render(txt, True, (255, 255, 255))
+            sf.blit(tx, tx.get_rect(center=(cx, y)))
+    if "girar" not in _SPR:             # opaca: una capa transparente a pantalla completa es carísima en el navegador
+        sf = pygame.Surface((_W, _H))
+        fn(sf)
+        _SPR["girar"] = sf
+    surf.blit(_SPR["girar"], (0, 0))
 
 
 def _joy_center():
@@ -199,9 +248,100 @@ def _btn_sprite(lab, r, on):
     return _sprite(("b", lab, r, on), fn, (2 * r + 8, 2 * r + 8))
 
 
+_DBG = {"on": None, "last": 0, "ema": 0.0}
+
+
+PERF = None
+
+
+def debug_on():
+    if _DBG["on"] is None:
+        win = _js_window()
+        try:
+            _DBG["on"] = win is not None and "fps" in str(win.location.search)
+        except Exception:
+            _DBG["on"] = False
+    return _DBG["on"]
+
+
+_PROF = {"n": 0, "p": None}
+
+
+class _MiniPerfil:
+    """Perfilador mínimo con sys.setprofile (el Python del navegador no trae cProfile)."""
+
+    def __init__(self):
+        import time
+        self.now = time.perf_counter
+        self.pila, self.tot, self.n = [], {}, {}
+
+    def __call__(self, frame, event, arg):
+        t = self.now()
+        if event == "call" or event == "c_call":
+            if event == "call":
+                k = f"{frame.f_code.co_name}:{frame.f_code.co_firstlineno}"
+            else:
+                k = "C " + getattr(arg, "__qualname__", str(arg))
+            self.pila.append([k, t, 0.0])
+        elif self.pila:
+            k, t0, hijos = self.pila.pop()
+            el = t - t0
+            self.tot[k] = self.tot.get(k, 0.0) + el - hijos
+            self.n[k] = self.n.get(k, 0) + 1
+            if self.pila:
+                self.pila[-1][2] += el
+
+
+def _perfil():
+    """?fps&perfil: perfila los fotogramas 450 a 550 y lo escribe en la consola del navegador."""
+    import sys
+    _PROF["n"] += 1
+    n = _PROF["n"]
+    if n == 450:
+        _PROF["p"] = _MiniPerfil()
+        sys.setprofile(_PROF["p"])
+    elif n == 550 and _PROF["p"]:
+        sys.setprofile(None)
+        p = _PROF["p"]
+        filas = sorted(p.tot.items(), key=lambda kv: -kv[1])[:45]
+        txt = "\n".join(f"{v * 10:8.2f} ms/fot  {p.n[k] / 100:8.1f}/fot  {k}" for k, v in filas)
+        _js_window().console.log("PERFIL\n" + txt)
+
+
+def _draw_fps(surf):
+    """Con ?fps en la dirección se ven los fotogramas por segundo y la calidad elegida."""
+    if not debug_on():
+        return
+    try:
+        if "perfil" in str(_js_window().location.search):
+            _perfil()
+    except Exception as ex:
+        _js_window().console.log("PERFIL error " + repr(ex))
+    now = pygame.time.get_ticks()
+    ms = now - _DBG["last"]
+    _DBG["last"] = now
+    if 0 < ms < 1000:
+        _DBG["ema"] = ms if _DBG["ema"] <= 0 else _DBG["ema"] * 0.9 + ms * 0.1
+    import sys
+    m = sys.modules.get("__main__")
+    q = getattr(m, "Q", {}).get("lvl", -1)
+    names = getattr(m, "Q_NAMES", [])
+    lab = f"{1000 / max(_DBG['ema'], 1):.0f} fps · calidad {names[q] if 0 <= q < len(names) else '?'}"
+    tx = _font(26).render(lab, True, (255, 255, 120), (0, 0, 0))
+    surf.blit(tx, (_W // 2 - tx.get_width() // 2, 6))
+    if PERF:
+        lab = "  ".join(f"{k} {v:.0f}ms" for k, v in sorted(PERF.items()) if v >= 0.5)
+        tx = _font(24).render(lab, True, (255, 255, 120), (0, 0, 0))
+        surf.blit(tx, (_W // 2 - tx.get_width() // 2, 30))
+
+
 def draw(surf):
     """Dibuja el joystick y los botones encima del juego (solo si se ha tocado la pantalla).
     Las piezas se dibujan una vez y luego solo se copian: así no frena el juego."""
+    _draw_fps(surf)
+    if _ON[0] and _portrait():
+        _draw_rotate(surf)
+        return
     if not _ON[0]:
         return
     cx, cy = _JOY.get("c", _joy_center()) if _JOY["id"] is not None else _joy_center()

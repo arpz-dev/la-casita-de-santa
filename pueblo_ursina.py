@@ -966,9 +966,9 @@ _game_src = _adapt(inspect.getsource(cn.game), [
     ("keys = pygame.key.get_pressed()", "keys = _Held()"),
     ("            pygame.display.set_caption(f\"La Casita de Santa - ¡Feliz Navidad!   ({clock.get_fps():.0f} fps)\")\n", "            pass\n"),
     ("pygame.display.flip()", "present()"),
-    ("            screen.blit(vignette, (0, 0))\n", "            vignette_on()\n"),
+    ("            screen.blit(vignette, (0, 0), special_flags=pygame.BLEND_MULT)\n", "            vignette_on()\n"),
     # las luces fijas ya están en la tarjeta gráfica
-    ("            ns_ = NSNOW\n            sp_P += [world.out_spr.P, snow[:ns_]]\n"
+    ("            ns_ = int(NSNOW * Q[\"snow\"])\n            sp_P += [world.out_spr.P, snow[:ns_]]\n"
      "            sp_R += [world.out_spr.R, np.full(ns_, 0.045)]\n"
      "            sp_C += [world.out_spr.colors(t), np.tile([240.0, 245, 255], (ns_, 1))]\n",
      "            pass\n"),

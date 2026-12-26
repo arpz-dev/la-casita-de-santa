@@ -32,6 +32,7 @@ import random
 import sys
 
 TEST = "--test" in sys.argv
+SIN_MUSICA = TEST or "--sin-musica" in sys.argv or os.environ.get("CASITA_SIN_MUSICA") == "1"   # pruebas: nunca suena la música
 if TEST:
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -338,11 +339,17 @@ def events():
     return evs
 
 
+DT_MAX = 1 / 20      # paso máximo por fotograma (la web lo sube un poco para no ir a cámara lenta)
+
+
 def tick():
     if TEST:
         clock.tick(0)
         return 1 / 60
-    return min(clock.tick(FPS) / 1000.0, 1 / 20)
+    ms = clock.tick(FPS)
+    if AUTO_Q:
+        quality_update(ms)
+    return min(ms / 1000.0, DT_MAX)
 
 
 def R(x, y, w, h):
@@ -358,7 +365,8 @@ def lerp(a, b, t):
 
 
 def lerpc(c1, c2, t):
-    return tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3))
+    a, b, c = c1[0], c1[1], c1[2]
+    return (int(a + (c2[0] - a) * t), int(b + (c2[1] - b) * t), int(c + (c2[2] - c) * t))
 
 
 def ease(t):
@@ -383,14 +391,15 @@ def _find_font(files, sysname=None, bold=False, italic=False):
     return None
 
 
-# fuentes: primero la carpeta "fuentes" junto al juego (así se ve igual en Linux, Mac y web)
+# fuentes: primero la carpeta "fuentes" junto al juego (así se ve igual en Windows, Mac, Linux y web)
 _HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fuentes") + os.sep
 _LATO = "/usr/share/fonts/truetype/lato/"
 _MS = "/usr/share/fonts/truetype/msttcorefonts/"
 _MAC = "/System/Library/Fonts/Supplemental/"
+_WIN = os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts") + os.sep
 FONT_REG = _find_font([_HERE + "Lato-Semibold.ttf", _LATO + "Lato-Semibold.ttf", _LATO + "Lato-Regular.ttf"], "dejavusans,helvetica,arial")
 FONT_BOLD = _find_font([_HERE + "Lato-Black.ttf", _LATO + "Lato-Black.ttf", _LATO + "Lato-Bold.ttf"], "dejavusans,helvetica,arial", bold=True)
-FONT_LETTER = _find_font([_MS + "Georgia_Bold_Italic.ttf", _MS + "georgiaz.ttf", _MAC + "Georgia Bold Italic.ttf"],
+FONT_LETTER = _find_font([_MS + "Georgia_Bold_Italic.ttf", _MS + "georgiaz.ttf", _MAC + "Georgia Bold Italic.ttf", _WIN + "georgiaz.ttf"],
                          "georgia,dejavuserif,timesnewroman", bold=True, italic=True)
 FONT_SCRIPT = _find_font([_HERE + "Z003-MediumItalic.otf", "/usr/share/fonts/opentype/urw-base35/Z003-MediumItalic.otf",
                           _MAC + "SnellRoundhand.ttc", _MAC + "Apple Chancery.ttf"], "z003,urwchancery", italic=True)
@@ -597,14 +606,15 @@ def draw_moon(surf, cx, cy, r, bg):
 
 
 def make_vignette():
-    v = pygame.Surface((W, H), pygame.SRCALPHA)
-    v.fill((0, 0, 0, 0))
+    """Bordes oscuros. Es una imagen opaca que se multiplica sobre la pantalla:
+    se ve igual que una capa negra semitransparente y en el navegador cuesta mucho menos."""
     yy, xx = np.mgrid[0:H, 0:W]
     d = np.sqrt(((xx - HW) / HW) ** 2 + ((yy - HH) / HH) ** 2)
-    a = (np.clip((d - 0.62) / 0.75, 0, 1) ** 1.7 * 150).astype(np.uint8)
-    al = pygame.surfarray.pixels_alpha(v)
-    al[:] = a.T
-    del al
+    k = (255 - np.clip((d - 0.62) / 0.75, 0, 1) ** 1.7 * 150).astype(np.uint8)
+    v = pygame.Surface((W, H))
+    px = pygame.surfarray.pixels3d(v)
+    px[:] = k.T[:, :, None]
+    del px
     return v
 
 
@@ -627,7 +637,7 @@ NOTE = {"C4": 261.63, "D4": 293.66, "E4": 329.63, "F4": 349.23, "G4": 392.0, "A4
 class Audio:
     def __init__(self):
         self.ok = False
-        self.music_on = True
+        self.music_on = not SIN_MUSICA
         self.sfx = {}
         try:
             pygame.mixer.init(22050, -16, 2, 512)
@@ -968,6 +978,47 @@ AMB = 0.52
 FAR_DEFAULT = 85.0
 VIEW_K = 1.0         # distancia de dibujo (la versión web la baja para ir más fluida)
 
+# Calidad gráfica. En la web (AUTO_Q) se ajusta sola según los fps del dispositivo.
+#   (distancia de dibujo, cantidad de nieve, área mínima de un polígono en px², distancia de los halos)
+Q_LEVELS = [(0.40, 0.20, 7.0, 24), (0.52, 0.38, 3.5, 32), (0.70, 0.65, 1.2, 44), (1.0, 1.0, 0.0, 55)]
+Q_NAMES = ["mínima", "baja", "media", "alta"]
+Q = {"lvl": 3, "snow": 1.0, "minpx": 0.0, "glow_d": 55}
+AUTO_Q = False
+_QS = {"ema": 0.0, "slow": 0.0, "fast": 0.0, "cool": 3.0, "cap": 3, "up_at": -99.0, "clock": 0.0}
+
+
+def set_quality(lvl):
+    global VIEW_K
+    lvl = int(clamp(lvl, 0, len(Q_LEVELS) - 1))
+    VIEW_K, Q["snow"], Q["minpx"], Q["glow_d"] = Q_LEVELS[lvl]
+    Q["lvl"] = lvl
+
+
+def quality_update(ms):
+    """Baja la calidad si el juego va a trompicones y la sube si va sobrado."""
+    f = _QS
+    if ms <= 0 or ms > 600:          # pausas, cargas, pestaña oculta: no cuentan
+        return
+    sec = ms / 1000.0
+    f["clock"] += sec
+    f["ema"] = ms if f["ema"] <= 0 else f["ema"] * 0.92 + ms * 0.08
+    fps = 1000.0 / f["ema"]
+    f["cool"] -= sec
+    f["slow"] = f["slow"] + sec if fps < 22 else 0.0
+    f["fast"] = f["fast"] + sec if fps > 33 else 0.0
+    if f["cool"] > 0:
+        return
+    lvl = Q["lvl"]
+    if f["slow"] > 1.2 and lvl > 0:
+        if f["clock"] - f["up_at"] < 10:       # acababa de subir y no aguanta: ese es el techo
+            f["cap"] = lvl - 1
+        set_quality(lvl - 1)
+        f["cool"], f["slow"], f["fast"] = 2.0, 0.0, 0.0
+    elif f["fast"] > 4.0 and lvl < f["cap"]:
+        set_quality(lvl + 1)
+        f["up_at"] = f["clock"]
+        f["cool"], f["slow"], f["fast"] = 3.0, 0.0, 0.0
+
 
 class Geo:
     """Acumula polígonos (3 o 4 vértices) antes de compilarlos a arrays numpy."""
@@ -1136,15 +1187,11 @@ class Mesh:
 
     def transformed(self, yaw, off):
         c, s = math.cos(yaw), math.sin(yaw)
-        V = self.V.copy()
-        x, z = V[..., 0].copy(), V[..., 2].copy()
-        V[..., 0] = x * c + z * s + off[0]
-        V[..., 2] = -x * s + z * c + off[2]
-        V[..., 1] += off[1]
-        N = self.N.copy()
-        nx, nz = N[:, 0].copy(), N[:, 2].copy()
-        N[:, 0] = nx * c + nz * s
-        N[:, 2] = -nx * s + nz * c
+        # una sola multiplicación de matrices (en el navegador cada operación de numpy cuenta)
+        R = np.array([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]])
+        V = self.V @ R
+        V += (off[0], off[1], off[2])
+        N = self.N @ R
         return Mesh(V, N, self.C, self.B, self.E, self.T, self.D)
 
     def pitched(self, pitch):
@@ -1235,6 +1282,12 @@ def render(surf, cam, mesh, spr, fog_col, fog0, fog1, sprite_far=80.0, light=1.0
     keep &= ~(xc > zc * TX).all(1)
     keep &= ~(yc < -zc * TY).all(1)
     keep &= ~(yc > zc * TY).all(1)
+    if Q["minpx"] > 0:                   # calidad baja: fuera los polígonos que apenas ocupan unos píxeles
+        Zk = np.maximum(zc, NEARZ)
+        px_ = xc / Zk
+        py_ = yc / Zk
+        area = (px_.max(1) - px_.min(1)) * (py_.max(1) - py_.min(1)) * (FOCAL * FOCAL)
+        keep &= (area >= Q["minpx"]) | (zc.min(1) <= NEARZ) | E[pi_]
     loc = np.nonzero(keep)[0]
     idx = pi_[loc]
     nf = len(idx)
@@ -5496,7 +5549,7 @@ def game(audio):
                             yy = -1.5 * (1 - up) - (0.2 if hl["hit"] else 0.0)
                             m = m_peng if hl["kind"] == "peng" else m_santa_small
                             dyn.append(m.transformed(math.pi + (0.8 if hl["hit"] else 0), (hx, yy, hz)))
-            ns_ = NSNOW
+            ns_ = int(NSNOW * Q["snow"])
             sp_P += [world.out_spr.P, snow[:ns_]]
             sp_R += [world.out_spr.R, np.full(ns_, 0.045)]
             sp_C += [world.out_spr.colors(t), np.tile([240.0, 245, 255], (ns_, 1))]
@@ -5567,7 +5620,7 @@ def game(audio):
             if cur_room is not None and not near(gp_[0], gp_[2], 15):
                 continue
             pr = project(cam, gp_)
-            if pr and pr[2] < 55:
+            if pr and pr[2] < Q["glow_d"]:
                 glow(screen, pr[0], pr[1], clamp(gr * FOCAL / pr[2], 6, 400), tuple(int(c * gk) for c in gc))
         if inside:
             pr = project(cam, (0, 1.0, -4.6))
@@ -5624,8 +5677,8 @@ def game(audio):
                     pill(screen, "Trueno", int(clamp(100 / pr[2], 14, 24)), (pr[0], pr[1]))
 
         # ---------------- HUD
-        if intro <= 0 and not finale:
-            screen.blit(vignette, (0, 0))
+        if intro <= 0 and not finale and Q["lvl"] > 0:     # en calidad mínima, sin bordes oscuros
+            screen.blit(vignette, (0, 0), special_flags=pygame.BLEND_MULT)
         if intro > 0:
             a = clamp(min((INTRO_T - intro) / 1.2, intro / 1.2), 0, 1)
             for txt, sz, y, col, face in (("La Casita de Santa", 120, 100, (255, 230, 150), FONT_SCRIPT),
